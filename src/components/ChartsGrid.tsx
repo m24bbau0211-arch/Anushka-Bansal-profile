@@ -76,6 +76,54 @@ export const ChartsGrid: React.FC<ChartsGridProps> = ({
 }) => {
   const { byDepartment, byJobLevel, exitReasons, driverAverages, kpis } = analytics;
 
+  const deptTakeaway = useMemo(() => {
+    if (byDepartment.length === 0) return 'No department records available in the active selection.';
+    if (kpis.exits === 0) return `All ${byDepartment.length} department group(s) show 0.0% attrition in this selection.`;
+    const top = byDepartment[0];
+    const bottom = byDepartment[byDepartment.length - 1];
+    if (byDepartment.length === 1) {
+      return `${top.label} records ${top.attritionRate.toFixed(1)}% attrition (${top.exits} of ${top.headcount} employees).`;
+    }
+    return `${top.label} records the highest attrition at ${top.attritionRate.toFixed(1)}% (${top.exits}/${top.headcount}), compared to ${bottom.label} at ${bottom.attritionRate.toFixed(1)}%.`;
+  }, [byDepartment, kpis.exits]);
+
+  const levelTakeaway = useMemo(() => {
+    if (byJobLevel.length === 0) return 'No job-level records available in the active selection.';
+    if (kpis.exits === 0) return `All ${byJobLevel.length} job-level band(s) show 0.0% attrition in this selection.`;
+    const top = byJobLevel[0];
+    const bottom = byJobLevel[byJobLevel.length - 1];
+    if (byJobLevel.length === 1) {
+      return `${top.label} shows ${top.attritionRate.toFixed(1)}% attrition (${top.exits} exits across ${top.headcount} roles).`;
+    }
+    return `${top.label} leads exit rate at ${top.attritionRate.toFixed(1)}% (${top.exits}/${top.headcount}), versus ${bottom.attritionRate.toFixed(1)}% in ${bottom.label}.`;
+  }, [byJobLevel, kpis.exits]);
+
+  const reasonTakeaway = useMemo(() => {
+    if (exitReasons.length === 0) return 'Exit reason breakdown appears when at least one selected employee has Attrition = Yes.';
+    const top = exitReasons[0];
+    const second = exitReasons[1];
+    if (!second) {
+      return `"${top.reason}" accounts for all ${top.count} recorded exit(s) in this selection.`;
+    }
+    return `"${top.reason}" (${top.sharePct.toFixed(1)}%) and "${second.reason}" (${second.sharePct.toFixed(1)}%) represent ${(top.sharePct + second.sharePct).toFixed(1)}% of exits.`;
+  }, [exitReasons]);
+
+  const driverTakeaway = useMemo(() => {
+    if (kpis.headcount === 0) return 'No workforce records available to compare operational driver cohorts.';
+    const pairs = [
+      { label: 'Overtime exposure', gap: driverAverages.overtimeYesRate - driverAverages.overtimeNoRate, high: driverAverages.overtimeYesRate, base: driverAverages.overtimeNoRate },
+      { label: 'Low job satisfaction (1–2)', gap: driverAverages.lowSatRate - driverAverages.highSatRate, high: driverAverages.lowSatRate, base: driverAverages.highSatRate },
+      { label: 'Lower manager rating (<3.0)', gap: driverAverages.lowManagerRate - driverAverages.highManagerRate, high: driverAverages.lowManagerRate, base: driverAverages.highManagerRate },
+      { label: 'Promotion gap (3+ yrs)', gap: driverAverages.stalledPromoRate - driverAverages.recentPromoRate, high: driverAverages.stalledPromoRate, base: driverAverages.recentPromoRate },
+      { label: 'Early tenure (<2 yrs)', gap: driverAverages.earlyTenureRate - driverAverages.establishedTenureRate, high: driverAverages.earlyTenureRate, base: driverAverages.establishedTenureRate },
+    ].sort((a, b) => b.gap - a.gap);
+    const top = pairs[0];
+    if (top.gap <= 0) {
+      return 'Higher-risk exposure bands do not exceed baseline attrition rates in the current slice.';
+    }
+    return `${top.label} shows the widest observed gap (+${top.gap.toFixed(1)} pts: ${top.high.toFixed(1)}% vs ${top.base.toFixed(1)}% baseline).`;
+  }, [driverAverages, kpis.headcount]);
+
   const deptChartData = useMemo(() => {
     const maxRate = byDepartment.length > 0 ? byDepartment[0].attritionRate : 0;
     return {
@@ -90,8 +138,8 @@ export const ChartsGrid: React.FC<ChartsGridProps> = ({
               ? theme.accentChart
               : theme.primaryChart
           ),
-          borderRadius: 5,
-          barPercentage: 0.62,
+          borderRadius: 6,
+          barPercentage: 0.58,
           categoryPercentage: 0.78,
         },
       ],
@@ -104,7 +152,7 @@ export const ChartsGrid: React.FC<ChartsGridProps> = ({
     return {
       responsive: true,
       maintainAspectRatio: false,
-      layout: { padding: { top: 20, right: 8, left: 0, bottom: 0 } },
+      layout: { padding: { top: 22, right: 8, left: 0, bottom: 0 } },
       onHover: (event, elements) => {
         const target = event.native?.target as HTMLElement | null;
         if (target) {
@@ -127,7 +175,8 @@ export const ChartsGrid: React.FC<ChartsGridProps> = ({
           backgroundColor: '#09172b',
           titleFont: { family: 'Plus Jakarta Sans', size: 12, weight: 'bold' },
           bodyFont: { family: 'JetBrains Mono', size: 12 },
-          padding: 10,
+          padding: 12,
+          cornerRadius: 8,
           callbacks: {
             label: (ctx) => {
               const item = byDepartment[ctx.dataIndex];
@@ -174,8 +223,8 @@ export const ChartsGrid: React.FC<ChartsGridProps> = ({
               ? theme.accentChart
               : theme.secondaryChart
           ),
-          borderRadius: 5,
-          barPercentage: 0.62,
+          borderRadius: 6,
+          barPercentage: 0.6,
           categoryPercentage: 0.78,
         },
       ],
@@ -189,7 +238,7 @@ export const ChartsGrid: React.FC<ChartsGridProps> = ({
       indexAxis: 'y',
       responsive: true,
       maintainAspectRatio: false,
-      layout: { padding: { top: 6, right: 44, left: 4, bottom: 0 } },
+      layout: { padding: { top: 6, right: 48, left: 4, bottom: 0 } },
       onHover: (event, elements) => {
         const target = event.native?.target as HTMLElement | null;
         if (target) {
@@ -212,7 +261,8 @@ export const ChartsGrid: React.FC<ChartsGridProps> = ({
           backgroundColor: '#09172b',
           titleFont: { family: 'Plus Jakarta Sans', size: 12, weight: 'bold' },
           bodyFont: { family: 'JetBrains Mono', size: 12 },
-          padding: 10,
+          padding: 12,
+          cornerRadius: 8,
           callbacks: {
             label: (ctx) => {
               const item = byJobLevel[ctx.dataIndex];
@@ -257,7 +307,7 @@ export const ChartsGrid: React.FC<ChartsGridProps> = ({
           ),
           borderColor: '#ffffff',
           borderWidth: 2,
-          hoverOffset: 4,
+          hoverOffset: 5,
         },
       ],
     };
@@ -267,14 +317,15 @@ export const ChartsGrid: React.FC<ChartsGridProps> = ({
     () => ({
       responsive: true,
       maintainAspectRatio: false,
-      cutout: '62%',
+      cutout: '64%',
       plugins: {
         legend: { display: false },
         tooltip: {
           backgroundColor: '#09172b',
           titleFont: { family: 'Plus Jakarta Sans', size: 12, weight: 'bold' },
           bodyFont: { family: 'JetBrains Mono', size: 12 },
-          padding: 10,
+          padding: 12,
+          cornerRadius: 8,
           callbacks: {
             label: (ctx) => {
               const item = exitReasons[ctx.dataIndex];
@@ -308,7 +359,7 @@ export const ChartsGrid: React.FC<ChartsGridProps> = ({
             Number(driverAverages.earlyTenureRate.toFixed(1)),
           ],
           backgroundColor: theme.accentChart,
-          borderRadius: 4,
+          borderRadius: 5,
           barPercentage: 0.72,
           categoryPercentage: 0.72,
         },
@@ -322,7 +373,7 @@ export const ChartsGrid: React.FC<ChartsGridProps> = ({
             Number(driverAverages.establishedTenureRate.toFixed(1)),
           ],
           backgroundColor: theme.primaryChart,
-          borderRadius: 4,
+          borderRadius: 5,
           barPercentage: 0.72,
           categoryPercentage: 0.72,
         },
@@ -349,7 +400,7 @@ export const ChartsGrid: React.FC<ChartsGridProps> = ({
     return {
       responsive: true,
       maintainAspectRatio: false,
-      layout: { padding: { top: 20, right: 8, left: 0, bottom: 0 } },
+      layout: { padding: { top: 22, right: 8, left: 0, bottom: 0 } },
       plugins: {
         legend: {
           position: 'top',
@@ -365,7 +416,8 @@ export const ChartsGrid: React.FC<ChartsGridProps> = ({
           backgroundColor: '#09172b',
           titleFont: { family: 'Plus Jakarta Sans', size: 12, weight: 'bold' },
           bodyFont: { family: 'JetBrains Mono', size: 12 },
-          padding: 10,
+          padding: 12,
+          cornerRadius: 8,
           callbacks: {
             label: (ctx) => `${ctx.dataset.label}: ${Number(ctx.raw).toFixed(1)}% attrition`,
           },
@@ -394,31 +446,31 @@ export const ChartsGrid: React.FC<ChartsGridProps> = ({
   }, [driverAverages]);
 
   return (
-    <section id="graphs" aria-labelledby="graphs-heading" className="space-y-4">
+    <section id="graphs" aria-labelledby="graphs-heading" className="space-y-5 scroll-mt-20">
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
         <div>
           <h2 id="graphs-heading" className="text-xl font-bold text-[#0f2744] tracking-tight">
             Attrition Visual Analytics
           </h2>
           <p className="text-sm text-slate-600">
-            Four synchronized views recalculating across active filters. Click any Department or Job-Level bar to drill down.
+            Four distinct charts updating across active filters. Click any Department or Job-Level bar to drill down.
           </p>
         </div>
         <p className="text-xs text-slate-500 font-mono tabular-nums">
-          Highlighted bars show peak or active cohorts
+          Teal accent indicates peak or selected cohort
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Chart 1: Vertical Column Bar - Department Attrition Rate */}
-        <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col">
-          <div className="mb-4 flex items-start justify-between gap-2">
+        <article className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-xs hover:shadow-sm transition-shadow flex flex-col justify-between gap-4">
+          <div className="flex items-start justify-between gap-3">
             <div>
-              <h3 className="text-base font-semibold text-[#0f2744]">
+              <h3 className="text-base font-bold text-[#0f2744]">
                 1. Department Attrition Rate
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Click any bar to filter by Department ({activeDepartment === 'All' ? 'All shown' : `Filtered: ${activeDepartment}`})
+                Vertical column chart · Click any bar to filter ({activeDepartment === 'All' ? 'All departments' : `Filtered: ${activeDepartment}`})
               </p>
             </div>
             {activeDepartment !== 'All' && (
@@ -432,12 +484,13 @@ export const ChartsGrid: React.FC<ChartsGridProps> = ({
               </button>
             )}
           </div>
+
           {byDepartment.length === 0 ? (
-            <div className="flex-1 min-h-[260px] flex items-center justify-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-lg">
+            <div className="min-h-[260px] flex items-center justify-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-xl">
               No department records match the current filters.
             </div>
           ) : (
-            <div className="h-[270px] w-full">
+            <div className="h-[265px] w-full">
               <Bar
                 data={deptChartData}
                 options={deptChartOptions}
@@ -445,17 +498,21 @@ export const ChartsGrid: React.FC<ChartsGridProps> = ({
               />
             </div>
           )}
+
+          <p className="text-xs text-slate-600 pt-3 border-t border-slate-100 leading-relaxed tabular-nums">
+            <span className="font-semibold text-[#0f2744]">Takeaway:</span> {deptTakeaway}
+          </p>
         </article>
 
         {/* Chart 2: Horizontal Bar - Job-Level Attrition Rate */}
-        <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col">
-          <div className="mb-4 flex items-start justify-between gap-2">
+        <article className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-xs hover:shadow-sm transition-shadow flex flex-col justify-between gap-4">
+          <div className="flex items-start justify-between gap-3">
             <div>
-              <h3 className="text-base font-semibold text-[#0f2744]">
+              <h3 className="text-base font-bold text-[#0f2744]">
                 2. Job-Level Attrition Rate
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Click any bar to filter by Job Level ({activeJobLevel === 'All' ? 'All shown' : `Filtered: ${activeJobLevel}`})
+                Horizontal ranking · Click any bar to filter ({activeJobLevel === 'All' ? 'All levels' : `Filtered: ${activeJobLevel}`})
               </p>
             </div>
             {activeJobLevel !== 'All' && (
@@ -469,12 +526,13 @@ export const ChartsGrid: React.FC<ChartsGridProps> = ({
               </button>
             )}
           </div>
+
           {byJobLevel.length === 0 ? (
-            <div className="flex-1 min-h-[260px] flex items-center justify-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-lg">
+            <div className="min-h-[260px] flex items-center justify-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-xl">
               No job-level records match the current filters.
             </div>
           ) : (
-            <div className="h-[270px] w-full">
+            <div className="h-[265px] w-full">
               <Bar
                 data={levelChartData}
                 options={levelChartOptions}
@@ -482,37 +540,42 @@ export const ChartsGrid: React.FC<ChartsGridProps> = ({
               />
             </div>
           )}
+
+          <p className="text-xs text-slate-600 pt-3 border-t border-slate-100 leading-relaxed tabular-nums">
+            <span className="font-semibold text-[#0f2744]">Takeaway:</span> {levelTakeaway}
+          </p>
         </article>
 
         {/* Chart 3: Doughnut - Exit Reasons Breakdown */}
-        <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col">
-          <div className="mb-4">
-            <h3 className="text-base font-semibold text-[#0f2744]">
+        <article className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-xs hover:shadow-sm transition-shadow flex flex-col justify-between gap-4">
+          <div>
+            <h3 className="text-base font-bold text-[#0f2744]">
               3. Exit Reasons Distribution
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Breakdown of recorded Exit_Reason values among employees with Attrition = Yes
+              Doughnut share of recorded Exit_Reason entries among leavers (Attrition = Yes)
             </p>
           </div>
+
           {exitReasons.length === 0 ? (
-            <div className="flex-1 min-h-[260px] flex flex-col items-center justify-center text-center px-4 text-sm text-slate-500 border border-dashed border-slate-200 rounded-lg">
+            <div className="min-h-[260px] flex flex-col items-center justify-center text-center px-4 text-sm text-slate-500 border border-dashed border-slate-200 rounded-xl">
               <p className="font-medium text-slate-700">No exits in the selected slice</p>
               <p className="text-xs text-slate-500 mt-1">
                 Exit reasons appear when at least one selected employee has Attrition = Yes.
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center flex-1">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-center py-2">
               <div className="sm:col-span-5 relative h-[220px] flex items-center justify-center">
                 <Doughnut data={reasonChartData} options={reasonChartOptions} />
                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="text-2xl font-bold text-[#0f2744] font-mono tabular-nums">
+                  <span className="text-2xl font-extrabold text-[#0f2744] font-mono tabular-nums">
                     {kpis.exits}
                   </span>
                   <span className="text-xs text-slate-500">Total Exits</span>
                 </div>
               </div>
-              <div className="sm:col-span-7 space-y-2 max-h-[240px] overflow-y-auto pr-1">
+              <div className="sm:col-span-7 space-y-2 max-h-[235px] overflow-y-auto pr-1">
                 {exitReasons.map((item, idx) => (
                   <div
                     key={item.reason}
@@ -520,7 +583,7 @@ export const ChartsGrid: React.FC<ChartsGridProps> = ({
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <span
-                        className="w-2.5 h-2.5 rounded-sm shrink-0"
+                        className="w-2.5 h-2.5 rounded-xs shrink-0"
                         style={{
                           backgroundColor:
                             theme.doughnutPalette[idx % theme.doughnutPalette.length],
@@ -539,24 +602,29 @@ export const ChartsGrid: React.FC<ChartsGridProps> = ({
               </div>
             </div>
           )}
+
+          <p className="text-xs text-slate-600 pt-3 border-t border-slate-100 leading-relaxed tabular-nums">
+            <span className="font-semibold text-[#0f2744]">Takeaway:</span> {reasonTakeaway}
+          </p>
         </article>
 
         {/* Chart 4: Grouped Bar - Operational Driver Comparison */}
-        <article className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col">
-          <div className="mb-4">
-            <h3 className="text-base font-semibold text-[#0f2744]">
+        <article className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-xs hover:shadow-sm transition-shadow flex flex-col justify-between gap-4">
+          <div>
+            <h3 className="text-base font-bold text-[#0f2744]">
               4. Operational Driver Cohort Comparison
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Observed attrition rate (%) comparing higher-risk exposure cohorts against baseline peers
+              Grouped comparison of observed attrition rate (%) across exposure vs baseline cohorts
             </p>
           </div>
+
           {kpis.headcount === 0 ? (
-            <div className="flex-1 min-h-[260px] flex items-center justify-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-lg">
+            <div className="min-h-[260px] flex items-center justify-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-xl">
               No employee records match the current filters.
             </div>
           ) : (
-            <div className="h-[270px] w-full">
+            <div className="h-[265px] w-full">
               <Bar
                 data={driverComparisonData}
                 options={driverComparisonOptions}
@@ -564,6 +632,10 @@ export const ChartsGrid: React.FC<ChartsGridProps> = ({
               />
             </div>
           )}
+
+          <p className="text-xs text-slate-600 pt-3 border-t border-slate-100 leading-relaxed tabular-nums">
+            <span className="font-semibold text-[#0f2744]">Takeaway:</span> {driverTakeaway}
+          </p>
         </article>
       </div>
     </section>

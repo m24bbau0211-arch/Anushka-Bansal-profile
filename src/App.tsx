@@ -1,13 +1,22 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import {
   AlertCircle,
   ArrowRight,
+  CalendarRange,
+  Clock,
   Download,
   FileSpreadsheet,
+  Filter,
+  Loader2,
+  Menu,
   RotateCcw,
   Trash2,
+  TrendingUp,
   Upload,
+  UserMinus,
+  Users,
+  X,
 } from 'lucide-react';
 import { DEMO_EMPLOYEES } from './data/demoEmployees';
 import {
@@ -20,6 +29,7 @@ import { parseEmployeeFile } from './utils/fileParser';
 import { computeAnalytics, filterEmployees } from './utils/analytics';
 import { downloadFilteredCsv, downloadStoryReport } from './utils/exporters';
 import { ChartsGrid } from './components/ChartsGrid';
+import { DriversSection } from './components/DriversSection';
 import { StoryPanel } from './components/StoryPanel';
 import { EmployeeTable } from './components/EmployeeTable';
 
@@ -38,11 +48,23 @@ const DEMO_SOURCE: DatasetSourceInfo = {
 
 const THEME_LIST = Object.values(DASHBOARD_THEMES);
 
+const NAV_TABS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'graphs', label: 'Graphs' },
+  { id: 'drivers', label: 'Drivers' },
+  { id: 'story', label: 'Story Brief' },
+  { id: 'records', label: 'Records' },
+] as const;
+
+type NavTabId = (typeof NAV_TABS)[number]['id'];
+
 export default function App() {
   const [records, setRecords] = useState<EmployeeRecord[]>(DEMO_EMPLOYEES);
   const [sourceInfo, setSourceInfo] = useState<DatasetSourceInfo>(DEMO_SOURCE);
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [themeId, setThemeId] = useState<ThemeId>('navy_teal');
+  const [activeTab, setActiveTab] = useState<NavTabId>('overview');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isParsing, setIsParsing] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -50,6 +72,29 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const prefersReducedMotion = useReducedMotion();
   const activeTheme = DASHBOARD_THEMES[themeId];
+
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const id = entry.target.id as NavTabId;
+            if (NAV_TABS.some((t) => t.id === id)) {
+              setActiveTab(id);
+            }
+          }
+        }
+      },
+      { rootMargin: '-25% 0px -60% 0px', threshold: 0.05 }
+    );
+
+    NAV_TABS.forEach((tab) => {
+      const el = document.getElementById(tab.id);
+      if (el) observer.observe(el);
+    });
+
+    return () => observer.disconnect();
+  }, []);
 
   const filterOptions = useMemo(() => {
     const depts = Array.from(new Set(records.map((r) => r.Department))).sort();
@@ -68,11 +113,23 @@ export default function App() {
     [filteredRecords, filters]
   );
 
-  // Compute full-dataset hotspots for quick-focus hero buttons
   const fullAnalytics = useMemo(
     () => computeAnalytics(records, DEFAULT_FILTERS),
     [records]
   );
+
+  const reportingPeriod = useMemo(() => {
+    const dates = filteredRecords
+      .map((r) => r.Exit_Date.trim())
+      .filter((d) => /^\d{4}-\d{2}/.test(d))
+      .sort();
+    if (dates.length === 0) {
+      return 'Active Dataset Snapshot';
+    }
+    const minMonth = dates[0].slice(0, 7);
+    const maxMonth = dates[dates.length - 1].slice(0, 7);
+    return minMonth === maxMonth ? minMonth : `${minMonth} to ${maxMonth}`;
+  }, [filteredRecords]);
 
   const hasActiveFilters =
     filters.department !== 'All' ||
@@ -130,101 +187,12 @@ export default function App() {
     void handleFileUpload(file);
   };
 
-  const { kpis, driverAverages, byDepartment, byJobLevel, exitReasons, story } =
-    analytics;
+  const { kpis, byDepartment, byJobLevel, exitReasons, story } = analytics;
   const peakDeptOverall = fullAnalytics.byDepartment[0];
   const peakLevelOverall = fullAnalytics.byJobLevel[0];
   const activeTopDept = byDepartment[0];
   const activeTopLevel = byJobLevel[0];
   const activeTopReason = exitReasons[0];
-
-  const driverMatrixRows = [
-    {
-      label: 'Overtime Incidence (%)',
-      leavers: `${driverAverages.leaverShareOvertime.toFixed(1)}% of exits`,
-      retained: `${driverAverages.overtimeNoRate.toFixed(1)}% non-OT rate vs ${driverAverages.overtimeYesRate.toFixed(1)}% OT rate`,
-    },
-    {
-      label: 'Job Satisfaction (1–5)',
-      leavers:
-        driverAverages.jobSatLeavers !== null
-          ? driverAverages.jobSatLeavers.toFixed(2)
-          : '—',
-      retained:
-        driverAverages.jobSatRetained !== null
-          ? driverAverages.jobSatRetained.toFixed(2)
-          : '—',
-    },
-    {
-      label: 'Manager Rating (1–5)',
-      leavers:
-        driverAverages.managerLeavers !== null
-          ? driverAverages.managerLeavers.toFixed(2)
-          : '—',
-      retained:
-        driverAverages.managerRetained !== null
-          ? driverAverages.managerRetained.toFixed(2)
-          : '—',
-    },
-    {
-      label: 'Annual CTC (₹ Lakh)',
-      leavers:
-        driverAverages.ctcLeavers !== null
-          ? `₹${driverAverages.ctcLeavers.toFixed(1)}L`
-          : '—',
-      retained:
-        driverAverages.ctcRetained !== null
-          ? `₹${driverAverages.ctcRetained.toFixed(1)}L`
-          : '—',
-    },
-    {
-      label: 'Tenure (Years)',
-      leavers:
-        kpis.avgLeaverTenure !== null ? `${kpis.avgLeaverTenure.toFixed(1)} yrs` : '—',
-      retained:
-        kpis.avgRetainedTenure !== null
-          ? `${kpis.avgRetainedTenure.toFixed(1)} yrs`
-          : '—',
-    },
-    {
-      label: 'Years Since Promotion',
-      leavers:
-        driverAverages.promoYearsLeavers !== null
-          ? `${driverAverages.promoYearsLeavers.toFixed(1)} yrs`
-          : '—',
-      retained:
-        driverAverages.promoYearsRetained !== null
-          ? `${driverAverages.promoYearsRetained.toFixed(1)} yrs`
-          : '—',
-    },
-    {
-      label: 'Work-Life Balance (1–5)',
-      leavers:
-        driverAverages.wlbLeavers !== null
-          ? driverAverages.wlbLeavers.toFixed(2)
-          : '—',
-      retained:
-        driverAverages.wlbRetained !== null
-          ? driverAverages.wlbRetained.toFixed(2)
-          : '—',
-    },
-    {
-      label: 'Training Hours',
-      leavers:
-        driverAverages.trainingLeavers !== null
-          ? `${driverAverages.trainingLeavers.toFixed(1)} hrs`
-          : '—',
-      retained:
-        driverAverages.trainingRetained !== null
-          ? `${driverAverages.trainingRetained.toFixed(1)} hrs`
-          : '—',
-    },
-    {
-      label: 'High Performers (Rating 4–5)',
-      leavers: `${kpis.highPerformerExits} exits (${kpis.highPerformerShareOfExits.toFixed(1)}% of exits)`,
-      retained: `${kpis.highPerformerTotal - kpis.highPerformerExits} active (${kpis.highPerformerAttritionRate.toFixed(1)}% HP attrition)`,
-    },
-  ];
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
@@ -238,91 +206,176 @@ export default function App() {
         onChange={(e) => void handleFileUpload(e.target.files?.[0])}
       />
 
-      {/* Top Navigation Bar (Strict 3-Zone Contract) */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-slate-200 no-print">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+      {/* Refined Enterprise Header */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200/90 no-print">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 lg:gap-8">
+          {/* Logo, Title & Subtitle */}
           <a
             href="#overview"
-            className="text-lg font-extrabold tracking-tight whitespace-nowrap shrink-0"
-            style={{ color: activeTheme.primaryDark }}
+            onClick={() => setActiveTab('overview')}
+            className="flex items-center gap-3 shrink-0 group"
           >
-            AttritionLens
+            <svg
+              width="34"
+              height="34"
+              viewBox="0 0 34 34"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+              className="shrink-0"
+            >
+              <rect width="34" height="34" rx="9" fill={activeTheme.primaryDark} />
+              <rect x="8" y="18" width="4" height="8" rx="1.5" fill="#94A3B8" />
+              <rect x="15" y="12" width="4" height="14" rx="1.5" fill="#FFFFFF" />
+              <rect x="22" y="8" width="4" height="18" rx="1.5" fill={activeTheme.accentBg} />
+            </svg>
+            <div className="leading-tight">
+              <span
+                className="block text-base font-extrabold tracking-tight whitespace-nowrap"
+                style={{ color: activeTheme.primaryDark }}
+              >
+                AttritionLens
+              </span>
+              <span className="hidden sm:block text-[11px] font-medium text-slate-500 whitespace-nowrap">
+                HR Attrition Story Desk
+              </span>
+            </div>
           </a>
 
+          {/* Navigation Tabs */}
           <nav
-            aria-label="Primary sections"
-            className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600"
+            aria-label="Primary dashboard sections"
+            className="hidden lg:flex items-center gap-1"
           >
-            <a
-              href="#overview"
-              className="hover:text-[#0f2744] transition-colors whitespace-nowrap shrink-0"
-            >
-              Overview
-            </a>
-            <a
-              href="#graphs"
-              className="hover:text-[#0f2744] transition-colors whitespace-nowrap shrink-0"
-            >
-              Graphs
-            </a>
-            <a
-              href="#drivers"
-              className="hover:text-[#0f2744] transition-colors whitespace-nowrap shrink-0"
-            >
-              Drivers
-            </a>
-            <a
-              href="#story"
-              className="hover:text-[#0f2744] transition-colors whitespace-nowrap shrink-0"
-            >
-              Story Brief
-            </a>
-            <a
-              href="#records"
-              className="hover:text-[#0f2744] transition-colors whitespace-nowrap shrink-0"
-            >
-              Records
-            </a>
+            {NAV_TABS.map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <a
+                  key={tab.id}
+                  href={`#${tab.id}`}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    isActive
+                      ? 'bg-slate-100 text-[#0f2744]'
+                      : 'text-slate-600 hover:text-[#0f2744] hover:bg-slate-50'
+                  }`}
+                >
+                  {tab.label}
+                </a>
+              );
+            })}
           </nav>
 
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={isParsing}
-            style={{ backgroundColor: activeTheme.primaryDark }}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 transition-opacity whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0d9488]"
-          >
-            <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{isParsing ? 'Parsing...' : 'Upload Excel / CSV'}</span>
-          </button>
+          {/* Dataset Status Indicator + Primary Upload CTA + Mobile Menu Toggle */}
+          <div className="flex items-center gap-3 shrink-0">
+            <div className="hidden md:flex flex-col items-end leading-tight text-right pr-1">
+              <span className="text-[11px] font-semibold text-slate-700 whitespace-nowrap">
+                {sourceInfo.type === 'demo' ? 'Illustrative Demo Data' : 'Uploaded Dataset'}
+              </span>
+              <span className="text-[11px] font-mono tabular-nums text-slate-500 whitespace-nowrap max-w-[170px] truncate">
+                {sourceInfo.type === 'demo'
+                  ? `${records.length} sample rows`
+                  : sourceInfo.fileName}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isParsing}
+              style={{ backgroundColor: activeTheme.primaryDark }}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 transition-opacity whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0d9488]"
+            >
+              {isParsing ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>{isParsing ? 'Reading file...' : 'Upload Excel / CSV'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-expanded={mobileMenuOpen}
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              className="lg:hidden p-2 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              {mobileMenuOpen ? (
+                <X className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <Menu className="w-4 h-4" aria-hidden="true" />
+              )}
+            </button>
+          </div>
         </div>
+
+        {/* Mobile / Tablet Collapsible Navigation Drawer */}
+        {mobileMenuOpen && (
+          <div className="lg:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-2">
+            <div className="flex items-center justify-between text-xs text-slate-500 pb-2 border-b border-slate-100">
+              <span className="font-semibold text-[#0f2744]">
+                {sourceInfo.type === 'demo'
+                  ? 'Illustrative Demo Data'
+                  : `File: ${sourceInfo.fileName}`}
+              </span>
+              <span className="font-mono tabular-nums">{records.length} rows</span>
+            </div>
+            <nav
+              aria-label="Mobile dashboard navigation"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {NAV_TABS.map((tab) => (
+                <a
+                  key={tab.id}
+                  href={`#${tab.id}`}
+                  onClick={() => {
+                    setActiveTab(tab.id);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                    activeTab === tab.id
+                      ? 'bg-[#0f2744] text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  {tab.label}
+                </a>
+              ))}
+            </nav>
+          </div>
+        )}
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-7 space-y-7">
-        {/* Executive Opening Hero Showcase */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-7 space-y-8">
+        {/* Overview Section: Hero + Data Bar + Filter Bar + 4 KPI Cards */}
         <motion.section
           id="overview"
           initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.2 }}
-          className="space-y-5"
+          className="space-y-6 scroll-mt-20"
         >
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-            {/* Left Anchor: Executive Story Desk Framing & Interactive Focus Lenses */}
+          {/* Balanced Two-Column Executive Hero */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+            {/* Left Column: Business Headline, Reporting Period & Quick Focus */}
             <div
-              className="lg:col-span-7 rounded-xl p-6 sm:p-8 text-white flex flex-col justify-between gap-6 transition-colors duration-200"
+              className="lg:col-span-7 rounded-2xl p-6 sm:p-8 text-white shadow-sm flex flex-col justify-between gap-6 transition-colors duration-200"
               style={{
                 backgroundColor: activeTheme.heroBg,
                 border: `1px solid ${activeTheme.heroBorder}`,
               }}
             >
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300 font-medium">
-                  <span>HR Attrition Story Desk</span>
-                  <span aria-hidden="true">·</span>
+              <div className="space-y-3.5">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-300 font-medium">
                   <span>Bennett University BBA Semester 5</span>
                   <span aria-hidden="true">·</span>
-                  <span>Client-Side Only</span>
+                  <span>Business Storytelling End-Term Project</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1.5 text-teal-300 font-mono tabular-nums">
+                    <CalendarRange className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Reporting Window: {reportingPeriod}</span>
+                  </span>
                 </div>
 
                 <h1 className="text-2xl sm:text-3xl lg:text-[34px] font-extrabold leading-tight tracking-tight text-white [text-wrap:balance]">
@@ -330,14 +383,13 @@ export default function App() {
                 </h1>
 
                 <p className="text-sm text-slate-200 leading-relaxed max-w-2xl">
-                  Built for an HR Head to evaluate department and job-level attrition, diagnose operational associations across overtime, pay, manager support, and promotions, and export an evidence-backed retention action plan.
+                  An executive decision desk for the HR Head to isolate attrition hotspots across departments and seniority levels, test operational associations, and export actionable retention plans—processed 100% locally in the browser.
                 </p>
               </div>
 
-              {/* Interactive Quick-Focus Lenses */}
-              <div className="space-y-2.5 pt-2 border-t border-white/15">
+              <div className="space-y-2.5 pt-3 border-t border-white/15">
                 <p className="text-xs font-medium text-slate-300">
-                  Interactive Quick-Focus Lenses
+                  Quick Cohort Focus
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
@@ -410,21 +462,22 @@ export default function App() {
 
                   <a
                     href="#story"
+                    onClick={() => setActiveTab('story')}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/10 text-white hover:bg-white/20 transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span>Jump to Story Brief</span>
+                    <span>Read Story Brief</span>
                     <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                   </a>
                 </div>
               </div>
             </div>
 
-            {/* Right Anchor: Live Calculated Executive Signal Card */}
-            <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between gap-5">
+            {/* Right Column: Live Executive Slice Signal Card */}
+            <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-2xl p-6 shadow-xs flex flex-col justify-between gap-5">
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                  <span className="font-semibold" style={{ color: activeTheme.accentText }}>
-                    Live Slice Signal
+                  <span className="font-bold" style={{ color: activeTheme.accentText }}>
+                    Live Executive Signal
                   </span>
                   <span className="font-mono tabular-nums">
                     {sourceInfo.type === 'demo' ? 'Illustrative Demo Data' : sourceInfo.fileName}
@@ -447,7 +500,7 @@ export default function App() {
                         f.department === activeTopDept.label ? 'All' : activeTopDept.label,
                     }))
                   }
-                  className="py-3 pr-3 text-left hover:bg-slate-50/80 transition-colors cursor-pointer disabled:cursor-default"
+                  className="py-3.5 pr-3 text-left hover:bg-slate-50/80 transition-colors cursor-pointer disabled:cursor-default"
                 >
                   <p className="text-[11px] font-medium text-slate-500">Top Dept Rate</p>
                   <p className="text-sm font-bold text-[#0f2744] mt-0.5 truncate">
@@ -457,7 +510,9 @@ export default function App() {
                     className="text-xs font-mono tabular-nums font-semibold"
                     style={{ color: activeTheme.accentText }}
                   >
-                    {activeTopDept ? `${activeTopDept.attritionRate.toFixed(1)}% (${activeTopDept.exits} exits)` : '0 exits'}
+                    {activeTopDept
+                      ? `${activeTopDept.attritionRate.toFixed(1)}% (${activeTopDept.exits} exits)`
+                      : '0 exits'}
                   </p>
                 </button>
 
@@ -472,7 +527,7 @@ export default function App() {
                         f.jobLevel === activeTopLevel.label ? 'All' : activeTopLevel.label,
                     }))
                   }
-                  className="py-3 pl-4 text-left hover:bg-slate-50/80 transition-colors cursor-pointer disabled:cursor-default"
+                  className="py-3.5 pl-4 text-left hover:bg-slate-50/80 transition-colors cursor-pointer disabled:cursor-default"
                 >
                   <p className="text-[11px] font-medium text-slate-500">Top Level Rate</p>
                   <p className="text-sm font-bold text-[#0f2744] mt-0.5 truncate">
@@ -482,7 +537,9 @@ export default function App() {
                     className="text-xs font-mono tabular-nums font-semibold"
                     style={{ color: activeTheme.accentText }}
                   >
-                    {activeTopLevel ? `${activeTopLevel.attritionRate.toFixed(1)}% (${activeTopLevel.exits} exits)` : '0 exits'}
+                    {activeTopLevel
+                      ? `${activeTopLevel.attritionRate.toFixed(1)}% (${activeTopLevel.exits} exits)`
+                      : '0 exits'}
                   </p>
                 </button>
               </div>
@@ -490,7 +547,10 @@ export default function App() {
               <div className="grid grid-cols-2 gap-4 text-xs">
                 <div>
                   <p className="text-[11px] font-medium text-slate-500">Top Exit Reason</p>
-                  <p className="font-semibold text-[#0f2744] mt-0.5 truncate" title={activeTopReason?.reason}>
+                  <p
+                    className="font-semibold text-[#0f2744] mt-0.5 truncate"
+                    title={activeTopReason?.reason}
+                  >
                     {activeTopReason ? activeTopReason.reason : 'No recorded exits'}
                   </p>
                   {activeTopReason && (
@@ -513,16 +573,20 @@ export default function App() {
             </div>
           </div>
 
-          {/* Workspace Exports & Professional Theme Switcher Bar */}
-          <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 sm:px-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 no-print">
+          {/* Prominent Exports & Theme Switcher Strip */}
+          <div className="bg-white border border-slate-200/90 rounded-2xl px-4 py-3.5 sm:px-6 shadow-xs flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3.5 no-print">
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => downloadFilteredCsv(filteredRecords)}
                 disabled={filteredRecords.length === 0}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-[#0f2744] hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border border-slate-300 bg-white text-[#0f2744] hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5" style={{ color: activeTheme.accentText }} aria-hidden="true" />
+                <Download
+                  className="w-3.5 h-3.5"
+                  style={{ color: activeTheme.accentText }}
+                  aria-hidden="true"
+                />
                 <span>Download Filtered CSV</span>
               </button>
 
@@ -531,7 +595,7 @@ export default function App() {
                 onClick={() => downloadStoryReport(analytics, sourceInfo)}
                 disabled={filteredRecords.length === 0}
                 style={{ backgroundColor: activeTheme.accentBg }}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold text-white hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Download Story Report</span>
@@ -539,19 +603,21 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => downloadFilteredCsv(DEMO_EMPLOYEES, 'AttritionLens_Sample_Template')}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:text-[#0f2744] hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={() =>
+                  downloadFilteredCsv(DEMO_EMPLOYEES, 'AttritionLens_Sample_Template')
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-600 hover:text-[#0f2744] hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span>Download Sample CSV</span>
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium text-slate-500">Palette:</span>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="text-xs font-semibold text-slate-500">Theme:</span>
               <div
                 role="group"
                 aria-label="Dashboard visual theme"
-                className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg"
+                className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl"
               >
                 {THEME_LIST.map((t) => {
                   const isActive = t.id === themeId;
@@ -560,7 +626,7 @@ export default function App() {
                       key={t.id}
                       type="button"
                       onClick={() => setThemeId(t.id)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                         isActive
                           ? 'bg-white text-[#0f2744] shadow-xs'
                           : 'text-slate-600 hover:text-slate-900'
@@ -579,7 +645,7 @@ export default function App() {
             </div>
           </div>
 
-          {/* Illustrative Demo / Uploaded Dataset Notice & Dropzone */}
+          {/* Dataset Notice & Browser Upload Dropzone */}
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -587,12 +653,12 @@ export default function App() {
             }}
             onDragLeave={() => setIsDragging(false)}
             onDrop={handleDrop}
-            className={`rounded-xl border p-4 sm:px-5 transition-colors flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 ${
+            className={`rounded-2xl border p-4 sm:px-6 transition-colors flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 ${
               isDragging
-                ? 'border-[#0d9488] bg-teal-50/70'
+                ? 'border-[#0d9488] bg-teal-50/80'
                 : sourceInfo.type === 'demo'
                 ? `${activeTheme.accentSoftBorder} ${activeTheme.accentSoftBg}`
-                : 'border-slate-200 bg-white'
+                : 'border-slate-200 bg-white shadow-xs'
             }`}
           >
             <div className="space-y-1">
@@ -615,8 +681,8 @@ export default function App() {
               </div>
               <p className="text-xs text-slate-600 leading-relaxed">
                 {sourceInfo.type === 'demo'
-                  ? 'Currently displaying synthetic illustrative sample data for demonstration only—not actual organizational findings. Drag and drop or upload an Excel workbook (reading the Employee_Data sheet) or CSV file; all records remain in your browser.'
-                  : 'All KPIs, charts, story insights, and CSV exports are calculated directly in your browser from this uploaded file. No employee records leave your device.'}
+                  ? 'Displaying illustrative sample data for demonstration only—not actual company findings. Drag & drop or upload an Excel workbook (reading the Employee_Data sheet) or CSV file; all processing stays inside your browser.'
+                  : 'All KPIs, charts, story insights, and CSV exports are calculated locally in your browser from this uploaded file.'}
               </p>
               {sourceInfo.warnings.length > 0 && (
                 <p className="text-xs text-amber-700 pt-1">
@@ -629,17 +695,32 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-[#0f2744] hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                disabled={isParsing}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-300 bg-white text-[#0f2744] hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Upload className="w-3.5 h-3.5" style={{ color: activeTheme.accentText }} aria-hidden="true" />
-                <span>{sourceInfo.type === 'demo' ? 'Upload Dataset' : 'Replace File'}</span>
+                {isParsing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Upload
+                    className="w-3.5 h-3.5"
+                    style={{ color: activeTheme.accentText }}
+                    aria-hidden="true"
+                  />
+                )}
+                <span>
+                  {isParsing
+                    ? 'Parsing...'
+                    : sourceInfo.type === 'demo'
+                    ? 'Upload Dataset'
+                    : 'Replace File'}
+                </span>
               </button>
 
               {sourceInfo.type === 'uploaded' && (
                 <button
                   type="button"
                   onClick={handleClearUpload}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Clear Upload</span>
@@ -652,7 +733,7 @@ export default function App() {
           {uploadError && (
             <div
               role="alert"
-              className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3.5 flex items-start justify-between gap-4 text-sm text-rose-900"
+              className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 flex items-start justify-between gap-4 text-sm text-rose-900"
             >
               <div className="flex items-start gap-2.5">
                 <AlertCircle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" aria-hidden="true" />
@@ -671,91 +752,101 @@ export default function App() {
             </div>
           )}
 
-          {/* Filter Toolbar */}
-          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:px-5 flex flex-col lg:flex-row lg:items-end justify-between gap-4 no-print">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
-              <div>
-                <label
-                  htmlFor="filter-department"
-                  className="block text-xs font-semibold text-slate-600 mb-1.5"
-                >
-                  Department
-                </label>
-                <select
-                  id="filter-department"
-                  value={filters.department}
-                  onChange={(e) =>
-                    setFilters((f) => ({ ...f, department: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white text-[#0f2744] focus:outline-none focus:border-[#0d9488]"
-                >
-                  <option value="All">All Departments</option>
-                  {filterOptions.depts.map((dept) => (
-                    <option key={dept} value={dept}>
-                      {dept}
-                    </option>
-                  ))}
-                </select>
+          {/* Clearly Visible Filter Bar */}
+          <div className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:px-6 shadow-xs space-y-4 no-print">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#0f2744]">
+                <Filter className="w-3.5 h-3.5" style={{ color: activeTheme.accentText }} aria-hidden="true" />
+                <span>Slice Filters</span>
+                <span className="font-normal text-slate-500">
+                  · Updates all KPIs, charts, drivers, story brief, and CSV export
+                </span>
               </div>
-
-              <div>
-                <label
-                  htmlFor="filter-job-level"
-                  className="block text-xs font-semibold text-slate-600 mb-1.5"
-                >
-                  Job Level
-                </label>
-                <select
-                  id="filter-job-level"
-                  value={filters.jobLevel}
-                  onChange={(e) =>
-                    setFilters((f) => ({ ...f, jobLevel: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white text-[#0f2744] focus:outline-none focus:border-[#0d9488]"
-                >
-                  <option value="All">All Job Levels</option>
-                  {filterOptions.levels.map((lvl) => (
-                    <option key={lvl} value={lvl}>
-                      {lvl}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="filter-location"
-                  className="block text-xs font-semibold text-slate-600 mb-1.5"
-                >
-                  Location
-                </label>
-                <select
-                  id="filter-location"
-                  value={filters.location}
-                  onChange={(e) =>
-                    setFilters((f) => ({ ...f, location: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white text-[#0f2744] focus:outline-none focus:border-[#0d9488]"
-                >
-                  <option value="All">All Locations</option>
-                  {filterOptions.locations.map((loc) => (
-                    <option key={loc} value={loc}>
-                      {loc}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <span className="text-xs text-slate-500 font-mono tabular-nums">
+                {filteredRecords.length} of {records.length} employees selected
+              </span>
             </div>
 
-            <div className="flex items-center justify-between lg:justify-end gap-4 pt-1 lg:pt-0">
-              <span className="text-xs text-slate-500 font-mono tabular-nums whitespace-nowrap">
-                {filteredRecords.length} of {records.length} selected
-              </span>
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 flex-1">
+                <div>
+                  <label
+                    htmlFor="filter-department"
+                    className="block text-xs font-semibold text-slate-600 mb-1.5"
+                  >
+                    Department
+                  </label>
+                  <select
+                    id="filter-department"
+                    value={filters.department}
+                    onChange={(e) =>
+                      setFilters((f) => ({ ...f, department: e.target.value }))
+                    }
+                    className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-xl bg-white text-[#0f2744] focus:outline-none focus:border-[#0d9488]"
+                  >
+                    <option value="All">All Departments</option>
+                    {filterOptions.depts.map((dept) => (
+                      <option key={dept} value={dept}>
+                        {dept}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="filter-job-level"
+                    className="block text-xs font-semibold text-slate-600 mb-1.5"
+                  >
+                    Job Level
+                  </label>
+                  <select
+                    id="filter-job-level"
+                    value={filters.jobLevel}
+                    onChange={(e) =>
+                      setFilters((f) => ({ ...f, jobLevel: e.target.value }))
+                    }
+                    className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-xl bg-white text-[#0f2744] focus:outline-none focus:border-[#0d9488]"
+                  >
+                    <option value="All">All Job Levels</option>
+                    {filterOptions.levels.map((lvl) => (
+                      <option key={lvl} value={lvl}>
+                        {lvl}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="filter-location"
+                    className="block text-xs font-semibold text-slate-600 mb-1.5"
+                  >
+                    Location
+                  </label>
+                  <select
+                    id="filter-location"
+                    value={filters.location}
+                    onChange={(e) =>
+                      setFilters((f) => ({ ...f, location: e.target.value }))
+                    }
+                    className="w-full px-3 py-2.5 text-sm border border-slate-200 rounded-xl bg-white text-[#0f2744] focus:outline-none focus:border-[#0d9488]"
+                  >
+                    <option value="All">All Locations</option>
+                    {filterOptions.locations.map((loc) => (
+                      <option key={loc} value={loc}>
+                        {loc}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
               <button
                 type="button"
                 onClick={handleResetFilters}
                 disabled={!hasActiveFilters}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border border-slate-200 bg-slate-50 text-[#0f2744] hover:bg-slate-100 disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold border border-slate-200 bg-slate-50 text-[#0f2744] hover:bg-slate-100 disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Reset Filters</span>
@@ -765,7 +856,7 @@ export default function App() {
 
           {/* Empty Filter State */}
           {filteredRecords.length === 0 && (
-            <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-3">
+            <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3 shadow-xs">
               <h2 className="text-base font-bold text-[#0f2744]">
                 No employees match this filter combination
               </h2>
@@ -776,7 +867,7 @@ export default function App() {
                 type="button"
                 onClick={handleResetFilters}
                 style={{ backgroundColor: activeTheme.primaryDark }}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold text-white hover:opacity-90 transition-opacity cursor-pointer"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold text-white hover:opacity-90 transition-opacity cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Reset Filters</span>
@@ -784,58 +875,94 @@ export default function App() {
             </div>
           )}
 
-          {/* Four Core KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <article className="bg-white border border-slate-200 rounded-xl p-5">
-              <p className="text-xs font-semibold text-slate-500">Headcount</p>
+          {/* Four Attractive Executive KPI Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            <article className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs hover:shadow-sm transition-shadow flex flex-col justify-between gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-slate-500">Headcount</p>
+                <span
+                  className="w-9 h-9 rounded-xl flex items-center justify-center bg-slate-100 shrink-0"
+                  style={{ color: activeTheme.primaryDark }}
+                >
+                  <Users className="w-4 h-4" aria-hidden="true" />
+                </span>
+              </div>
               <p
-                className="text-3xl font-extrabold font-mono tabular-nums mt-2"
+                className="text-3xl font-extrabold font-mono tabular-nums"
                 style={{ color: activeTheme.primaryDark }}
               >
                 {kpis.headcount}
               </p>
-              <p className="text-xs text-slate-500 mt-2 font-mono tabular-nums">
+              <p className="text-xs text-slate-500 font-mono tabular-nums pt-2 border-t border-slate-100">
                 {kpis.retained} retained · {kpis.exits} exited
               </p>
             </article>
 
-            <article className="bg-white border border-slate-200 rounded-xl p-5">
-              <p className="text-xs font-semibold text-slate-500">Exits (Attrition = Yes)</p>
+            <article className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs hover:shadow-sm transition-shadow flex flex-col justify-between gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-slate-500">
+                  Exits (Attrition = Yes)
+                </p>
+                <span
+                  className="w-9 h-9 rounded-xl flex items-center justify-center bg-slate-100 shrink-0"
+                  style={{ color: activeTheme.primaryDark }}
+                >
+                  <UserMinus className="w-4 h-4" aria-hidden="true" />
+                </span>
+              </div>
               <p
-                className="text-3xl font-extrabold font-mono tabular-nums mt-2"
+                className="text-3xl font-extrabold font-mono tabular-nums"
                 style={{ color: activeTheme.primaryDark }}
               >
                 {kpis.exits}
               </p>
-              <p className="text-xs text-slate-500 mt-2 font-mono tabular-nums">
+              <p className="text-xs text-slate-500 font-mono tabular-nums pt-2 border-t border-slate-100">
                 {kpis.highPerformerExits} high performers (Rating 4–5)
               </p>
             </article>
 
-            <article className="bg-white border border-slate-200 rounded-xl p-5">
-              <p className="text-xs font-semibold text-slate-500">Attrition Rate</p>
+            <article className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs hover:shadow-sm transition-shadow flex flex-col justify-between gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-slate-500">Attrition Rate</p>
+                <span
+                  className="w-9 h-9 rounded-xl flex items-center justify-center bg-slate-100 shrink-0"
+                  style={{ color: activeTheme.accentText }}
+                >
+                  <TrendingUp className="w-4 h-4" aria-hidden="true" />
+                </span>
+              </div>
               <p
-                className="text-3xl font-extrabold font-mono tabular-nums mt-2"
+                className="text-3xl font-extrabold font-mono tabular-nums"
                 style={{ color: activeTheme.accentBg }}
               >
                 {kpis.attritionRate.toFixed(1)}%
               </p>
-              <p className="text-xs text-slate-500 mt-2 font-mono tabular-nums">
+              <p className="text-xs text-slate-500 font-mono tabular-nums pt-2 border-t border-slate-100">
                 Exits ÷ Selected Headcount × 100
               </p>
             </article>
 
-            <article className="bg-white border border-slate-200 rounded-xl p-5">
-              <p className="text-xs font-semibold text-slate-500">Avg Tenure of Leavers</p>
+            <article className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs hover:shadow-sm transition-shadow flex flex-col justify-between gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-slate-500">
+                  Average Tenure of Leavers
+                </p>
+                <span
+                  className="w-9 h-9 rounded-xl flex items-center justify-center bg-slate-100 shrink-0"
+                  style={{ color: activeTheme.primaryDark }}
+                >
+                  <Clock className="w-4 h-4" aria-hidden="true" />
+                </span>
+              </div>
               <p
-                className="text-3xl font-extrabold font-mono tabular-nums mt-2"
+                className="text-3xl font-extrabold font-mono tabular-nums"
                 style={{ color: activeTheme.primaryDark }}
               >
                 {kpis.avgLeaverTenure !== null
                   ? `${kpis.avgLeaverTenure.toFixed(1)} yrs`
                   : '—'}
               </p>
-              <p className="text-xs text-slate-500 mt-2 font-mono tabular-nums">
+              <p className="text-xs text-slate-500 font-mono tabular-nums pt-2 border-t border-slate-100">
                 {kpis.avgRetainedTenure !== null
                   ? `Retained avg: ${kpis.avgRetainedTenure.toFixed(1)} yrs`
                   : 'No retained tenure data'}
@@ -844,7 +971,7 @@ export default function App() {
           </div>
         </motion.section>
 
-        {/* Proper Interactive Charts Section */}
+        {/* Proper Interactive Charts Section with Business Takeaways */}
         <ChartsGrid
           analytics={analytics}
           theme={activeTheme}
@@ -858,53 +985,8 @@ export default function App() {
           }
         />
 
-        {/* Operational Driver Matrix Table */}
-        <section
-          id="drivers"
-          aria-labelledby="drivers-heading"
-          className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-4"
-        >
-          <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
-            <div>
-              <h2 id="drivers-heading" className="text-lg font-bold text-[#0f2744]">
-                Leavers vs. Retained Driver Matrix
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Side-by-side operational averages calculated from the active filtered records
-              </p>
-            </div>
-            <span className="text-xs text-slate-500">
-              Demographic columns (Gender, Age) excluded from action targeting
-            </span>
-          </div>
-
-          <div className="overflow-x-auto border border-slate-200 rounded-lg">
-            <table className="w-full text-left border-collapse text-xs sm:text-sm">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                  <th className="py-2.5 px-4">Operational Dimension</th>
-                  <th className="py-2.5 px-4 text-right">Leavers (Attrition = Yes)</th>
-                  <th className="py-2.5 px-4 text-right">Retained / Cohort Benchmark</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {driverMatrixRows.map((row) => (
-                  <tr key={row.label} className="hover:bg-slate-50/70">
-                    <td className="py-2.5 px-4 font-medium text-[#0f2744]">
-                      {row.label}
-                    </td>
-                    <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-800">
-                      {row.leavers}
-                    </td>
-                    <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-600">
-                      {row.retained}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        {/* Operational Attrition Drivers Analytical Grid */}
+        <DriversSection analytics={analytics} theme={activeTheme} />
 
         {/* Executive Business Storytelling Panel */}
         <StoryPanel
@@ -913,8 +995,8 @@ export default function App() {
           onDownloadReport={() => downloadStoryReport(analytics, sourceInfo)}
         />
 
-        {/* Workforce Ledger Table */}
-        <EmployeeTable records={filteredRecords} />
+        {/* Sortable & Searchable Workforce Records Table */}
+        <EmployeeTable records={filteredRecords} theme={activeTheme} />
       </main>
 
       <footer className="border-t border-slate-200 bg-white mt-12">
@@ -923,7 +1005,7 @@ export default function App() {
             AttritionLens: HR Attrition Story Desk · Bennett University BBA Semester 5 Business Storytelling Project
           </p>
           <p>
-            Client-side browser analytics · Ready for static Netlify deployment
+            100% browser-side analytics · Ready for static Netlify deployment
           </p>
         </div>
       </footer>
